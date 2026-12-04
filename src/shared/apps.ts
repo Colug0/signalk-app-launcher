@@ -40,11 +40,55 @@ export interface ExternalApp extends AppBase {
 
 export type LauncherApp = SignalKApp | ExternalApp
 
+/**
+ * Starts a framed group of tiles: the apps after it, up to the next group,
+ * are drawn inside one frame. Apps before the first group have no frame.
+ */
+export interface GroupEntry {
+  kind: 'group'
+  id: string
+  /** Shown above the frame; without it the frame stands alone. */
+  name?: string
+}
+
+/** One line of the list: an app or the start of a group. */
+export type LauncherEntry = LauncherApp | GroupEntry
+
 export interface LauncherConfig {
   version: 1
   /** Name for the home screen and page title; empty means the vessel name. */
   title?: string
+  /** Apps and group starts, in display order. */
+  apps: LauncherEntry[]
+}
+
+export function isApp(entry: LauncherEntry): entry is LauncherApp {
+  return entry.kind !== 'group'
+}
+
+/** A block of tiles on the start page; `group` is unset for the apps before the first group. */
+export interface Section {
+  group?: GroupEntry
   apps: LauncherApp[]
+}
+
+/** Splits the list into blocks at each group start. Empty blocks are kept. */
+export function sections(entries: readonly LauncherEntry[]): Section[] {
+  const result: Section[] = []
+  let current: Section | undefined
+  for (const entry of entries) {
+    if (entry.kind === 'group') {
+      current = { group: entry, apps: [] }
+      result.push(current)
+    } else {
+      if (!current) {
+        current = { apps: [] }
+        result.push(current)
+      }
+      current.apps.push(entry)
+    }
+  }
+  return result
 }
 
 export const EMPTY_CONFIG: LauncherConfig = { version: 1, apps: [] }
@@ -110,11 +154,11 @@ export function validateConfig(input: unknown): LauncherConfig {
     throw new ValidationError('apps must be an array')
   }
   if (apps.length > LIMITS.apps) {
-    throw new ValidationError(`at most ${LIMITS.apps} apps are allowed`)
+    throw new ValidationError(`at most ${LIMITS.apps} apps and groups are allowed`)
   }
 
   const seen = new Set<string>()
-  const result: LauncherApp[] = apps.map((raw: unknown, i): LauncherApp => {
+  const result: LauncherEntry[] = apps.map((raw: unknown, i): LauncherEntry => {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       throw new ValidationError(`apps[${i}] must be an object`)
     }
@@ -126,6 +170,13 @@ export function validateConfig(input: unknown): LauncherConfig {
     }
     if (seen.has(id)) throw new ValidationError(`apps[${i}].id "${id}" is used twice`)
     seen.add(id)
+
+    if (app.kind === 'group') {
+      // A blank title means a frame without one.
+      const rawName = typeof app.name === 'string' && app.name.trim() === '' ? undefined : app.name
+      const name = optStr(rawName, 'name', LIMITS.name, i)
+      return { kind: 'group', id, ...(name !== undefined && { name }) }
+    }
 
     const name = str(app.name, 'name', LIMITS.name, i)
     const target: OpenTarget = TARGETS.includes(app.target as OpenTarget) ? (app.target as OpenTarget) : 'same'
@@ -160,7 +211,7 @@ export function validateConfig(input: unknown): LauncherConfig {
       }
       return { ...base, kind: 'external', url }
     }
-    throw new ValidationError(`apps[${i}].kind must be "signalk" or "external"`)
+    throw new ValidationError(`apps[${i}].kind must be "signalk", "external" or "group"`)
   })
 
   const rawTitle = (input as { title?: unknown }).title

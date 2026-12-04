@@ -27,6 +27,11 @@ describe('removeAt', () => {
 })
 
 describe('upsert', () => {
+  it('replaces a group in place by id', () => {
+    const list = [{ kind: 'group' as const, id: 'g' }, ext('a')]
+    expect(upsert(list, { kind: 'group', id: 'g', name: 'Nav' })).toEqual([{ kind: 'group', id: 'g', name: 'Nav' }, ext('a')])
+  })
+
   it('replaces in place by id', () => {
     const next = upsert([ext('a'), ext('b')], { ...ext('a'), name: 'A2' })
     expect(next.map((a) => a.name)).toEqual(['A2', 'b'])
@@ -48,5 +53,10 @@ describe('suggestions', () => {
     const installed = [{ name: '@signalk/freeboard-sk' }, { name: 'kip' }, { name: 'signalk-app-launcher' }]
     const apps = [sk('fb', '@signalk/freeboard-sk'), ext('kip')]
     expect(suggestions(installed, apps, 'signalk-app-launcher').map((w) => w.name)).toEqual(['kip'])
+  })
+
+  it('ignores groups in the list', () => {
+    const installed = [{ name: 'kip' }]
+    expect(suggestions(installed, [{ kind: 'group', id: 'g', name: 'kip' }], 'x').map((w) => w.name)).toEqual(['kip'])
   })
 })

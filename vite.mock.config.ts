@@ -26,11 +26,14 @@ let config: LauncherConfig = {
   version: 1,
   apps: [
     { id: 'fb', kind: 'signalk', name: 'Freeboard-SK', webapp: '@signalk/freeboard-sk', target: 'same' },
+    { id: 'g-nav', kind: 'group', name: 'Navigation' },
+    { id: 'kip', kind: 'signalk', name: 'KIP', webapp: '@mxtommy/kip', target: 'reuse' },
+    { id: 'radar', kind: 'external', name: 'Radar', url: 'http://{host}:3002/', target: 'reuse', color: '#2e7d32' },
+    { id: 'g-sys', kind: 'group', name: 'System' },
     { id: 'graf', kind: 'external', name: 'Grafana', url: 'http://{host}:3001/', target: 'new' },
     { id: 'ha', kind: 'external', name: 'Home Assistant', url: 'http://{host}:8123/', target: 'same', color: '#18bcf2' },
-    { id: 'kip', kind: 'signalk', name: 'KIP', webapp: '@mxtommy/kip', target: 'reuse' },
     { id: 'nr', kind: 'external', name: 'Node-RED', url: 'http://{host}:1880/', target: 'new', color: '#8f0000' },
-    { id: 'radar', kind: 'external', name: 'Radar', url: 'http://{host}:3002/', target: 'reuse', color: '#2e7d32' },
+    { id: 'g-plain', kind: 'group' },
     { id: 'logs', kind: 'external', name: 'Data Logs', url: '/grafana/', target: 'same', color: '#6a4c93' }
   ]
 }

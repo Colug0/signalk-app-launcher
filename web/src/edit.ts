@@ -3,8 +3,10 @@ import {
   LIMITS,
   validateConfig,
   ValidationError,
+  type GroupEntry,
   type LauncherApp,
-  type LauncherConfig
+  type LauncherConfig,
+  type LauncherEntry
 } from '../../src/shared/apps'
 import { move, removeAt, sameApps, suggestions, upsert } from '../../src/shared/edit'
 import { HttpError, LOGIN_URL, saveConfig, SELF, webappTitle, type InstalledWebapp } from './api'
@@ -58,7 +60,7 @@ function openDialog(title: string, ...content: Node[]): HTMLDialogElement {
 export function createEditor(ctx: EditorContext): Editor {
   const saved = ctx.config.apps
   const savedTitle = ctx.config.title ?? ''
-  let apps: LauncherApp[] = [...saved]
+  let apps: LauncherEntry[] = [...saved]
   let busy = false
   const index: WebappIndex = new Map(ctx.webapps.map((w) => [w.name, w]))
 
@@ -100,7 +102,8 @@ export function createEditor(ctx: EditorContext): Editor {
       'div',
       { className: 'add' },
       button('+ Signal K app', () => pickWebapp(), 'btn'),
-      button('+ Other app', () => editApp(undefined), 'btn')
+      button('+ Other app', () => editApp(undefined), 'btn'),
+      button('+ Group', () => editGroup(undefined), 'btn')
     )
   )
 
@@ -115,32 +118,53 @@ export function createEditor(ctx: EditorContext): Editor {
       list.replaceChildren(el('li', { className: 'empty', textContent: 'No apps on the list.' }))
       return
     }
+    let inGroup = false
     list.replaceChildren(
-      ...apps.map((app, i) =>
-        el(
+      ...apps.map((entry, i) => {
+        if (entry.kind === 'group') inGroup = true
+        const label = entry.kind === 'group' ? groupLabel(entry) : entry.name
+        const controls = el(
+          'span',
+          { className: 'controls' },
+          withDisabled(button('↑', () => update(move(apps, i, -1)), 'icon-btn', `Move ${label} up`), i === 0),
+          withDisabled(
+            button('↓', () => update(move(apps, i, 1)), 'icon-btn', `Move ${label} down`),
+            i === apps.length - 1
+          ),
+          button('✎', () => (entry.kind === 'group' ? editGroup(entry) : editApp(entry)), 'icon-btn', `Edit ${label}`),
+          button('✕', () => update(removeAt(apps, i)), 'icon-btn danger', `Remove ${label}`)
+        )
+        if (entry.kind === 'group') {
+          return el(
+            'li',
+            { className: 'row group-row' },
+            el(
+              'span',
+              { className: 'label' },
+              el('span', { className: 'title', textContent: label }),
+              el('span', { className: 'sub', textContent: 'Group · frames the apps below it' })
+            ),
+            controls
+          )
+        }
+        return el(
           'li',
-          { className: 'row' },
-          badge(app, index, 'badge small'),
+          { className: inGroup ? 'row in-group' : 'row' },
+          badge(entry, index, 'badge small'),
           el(
             'span',
             { className: 'label' },
-            el('span', { className: 'title', textContent: app.name }),
-            el('span', { className: 'sub', textContent: subtitle(app) })
+            el('span', { className: 'title', textContent: entry.name }),
+            el('span', { className: 'sub', textContent: subtitle(entry) })
           ),
-          el(
-            'span',
-            { className: 'controls' },
-            withDisabled(button('↑', () => update(move(apps, i, -1)), 'icon-btn', `Move ${app.name} up`), i === 0),
-            withDisabled(
-              button('↓', () => update(move(apps, i, 1)), 'icon-btn', `Move ${app.name} down`),
-              i === apps.length - 1
-            ),
-            button('✎', () => editApp(app), 'icon-btn', `Edit ${app.name}`),
-            button('✕', () => update(removeAt(apps, i)), 'icon-btn danger', `Remove ${app.name}`)
-          )
+          controls
         )
-      )
+      })
     )
+  }
+
+  function groupLabel(group: GroupEntry): string {
+    return group.name ?? 'Group without title'
   }
 
   function withDisabled(b: HTMLButtonElement, disabled: boolean): HTMLButtonElement {
@@ -148,7 +172,7 @@ export function createEditor(ctx: EditorContext): Editor {
     return b
   }
 
-  function update(next: LauncherApp[]): void {
+  function update(next: LauncherEntry[]): void {
     apps = next
     setStatus('')
     render()
@@ -306,6 +330,46 @@ export function createEditor(ctx: EditorContext): Editor {
     }
 
     const dialog = openDialog(isNew ? 'Add an app' : `Edit ${existing.name}`, form)
+    name.focus()
+  }
+
+  function editGroup(existing: GroupEntry | undefined): void {
+    const isNew = existing === undefined
+    const name = el('input', {
+      className: 'field',
+      value: existing?.name ?? '',
+      maxLength: LIMITS.name,
+      placeholder: 'optional'
+    })
+    const error = el('p', { className: 'status error', role: 'alert' })
+    const ok = el('button', { type: 'submit', className: 'btn primary', textContent: isNew ? 'Add' : 'Done' })
+    const cancel = button('Cancel', () => dialog.close(), 'btn')
+    const form = el(
+      'form',
+      { className: 'form', noValidate: true },
+      el(
+        'label',
+        { className: 'form-row' },
+        el('span', { textContent: 'Title' }),
+        name,
+        el('small', {
+          textContent: 'The apps below this line, up to the next group, share one frame. Empty shows the frame without a title.'
+        })
+      ),
+      error,
+      el('div', { className: 'actions' }, cancel, ok)
+    )
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      try {
+        const [group] = validateConfig({ apps: [{ kind: 'group', id: existing?.id ?? newId(), name: name.value }] }).apps
+        update(upsert(apps, group!))
+        dialog.close()
+      } catch (e) {
+        error.textContent = e instanceof ValidationError ? e.message.replace(/^apps\[0\]\./, '') : String(e)
+      }
+    })
+    const dialog = openDialog(isNew ? 'Add a group' : 'Edit group', form)
     name.focus()
   }
 

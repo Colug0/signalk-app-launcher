@@ -1,5 +1,5 @@
 import './style.css'
-import { effectiveTitle, type LauncherConfig } from '../../src/shared/apps'
+import { effectiveTitle, isApp, sections, type LauncherConfig } from '../../src/shared/apps'
 import {
   canEdit,
   HttpError,
@@ -12,7 +12,7 @@ import {
 } from './api'
 import { button, el } from './dom'
 import { createEditor, type Editor } from './edit'
-import { tile } from './tiles'
+import { tile, type WebappIndex } from './tiles'
 
 const root = document.getElementById('app')!
 const EDIT_HASH = '#edit'
@@ -58,11 +58,25 @@ function showTiles(): void {
   editor = undefined
   if (!config) return
   const index = new Map(webapps.map((w) => [w.name, w]))
-  const body =
-    config.apps.length === 0
-      ? message('No apps yet.', document.createTextNode(editable ? 'Tap Edit to add some.' : 'An administrator can add apps.'))
-      : el('ul', { className: 'grid' }, ...config.apps.map((app) => tile(app, index)))
+  const body = config.apps.some(isApp)
+    ? tileSections(config, index)
+    : message('No apps yet.', document.createTextNode(editable ? 'Tap Edit to add some.' : 'An administrator can add apps.'))
   root.replaceChildren(body, footer())
+}
+
+/** Apps before the first group stand alone; each group gets a frame. Empty groups are left out. */
+function tileSections(cfg: LauncherConfig, index: WebappIndex): HTMLElement {
+  const blocks = sections(cfg.apps)
+    .filter((s) => s.apps.length > 0)
+    .map((s) => {
+      const grid = el('ul', { className: 'grid' }, ...s.apps.map((app) => tile(app, index)))
+      if (!s.group) return grid
+      const heading = s.group.name ? el('h2', { className: 'group-title', textContent: s.group.name }) : null
+      const frame = el('section', { className: 'group' }, heading, grid)
+      if (s.group.name) frame.setAttribute('aria-label', s.group.name)
+      return frame
+    })
+  return el('div', { className: 'sections' }, ...blocks)
 }
 
 function showEditor(): void {

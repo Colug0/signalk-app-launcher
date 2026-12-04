@@ -7,7 +7,7 @@ choose.
 - Add Signal K webapps from a list of what is installed on the server.
 - Add any other app by URL, for example Grafana, Home Assistant or a router
   page.
-- Arrange the tiles by hand.
+- Arrange the tiles by hand, and put them in framed groups if you like.
 - Laid out for phones, including the notch and gesture bar.
 
 <p>
@@ -25,6 +25,11 @@ Admins see an **Edit** link below the tiles. In edit mode:
 - **+ Signal K app** lists the installed webapps that are not on the list yet.
 - **+ Other app** adds anything else by name and URL.
 - ↑ ↓ change the order, ✎ edits name, URL, tab, icon and tile colour, ✕ removes.
+- **+ Group** adds a group line. The apps below it, up to the next group, are
+  shown in one frame on the start page, with the group's title above it if it
+  has one. Move the line with ↑ ↓ like an app; ✕ removes only the line, not
+  the apps. Apps above the first group have no frame, and a group with no apps
+  is not shown.
 - **Name** sets the page title and the name a phone uses when you add the
   launcher to the home screen. Left empty, it is the vessel name (Signal K
   path `name`), or "Apps" when there is none. A launcher already on the home

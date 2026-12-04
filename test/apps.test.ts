@@ -3,15 +3,19 @@ import {
   effectiveTitle,
   initials,
   isAllowedUrl,
+  isApp,
   resolveAppUrl,
+  sections,
   validateConfig,
   ValidationError,
   windowName,
-  type LauncherApp
+  type LauncherApp,
+  type LauncherEntry
 } from '../src/shared/apps.js'
 
 const sk = { id: 'fb', kind: 'signalk', name: 'Freeboard', webapp: '@signalk/freeboard-sk' }
 const ext = { id: 'graf', kind: 'external', name: 'Grafana', url: 'http://{host}:3001/' }
+const appAt = (input: unknown): LauncherApp => validateConfig(input).apps[0] as LauncherApp
 
 describe('validateConfig', () => {
   it('accepts both kinds and keeps their order', () => {
@@ -33,11 +37,28 @@ describe('validateConfig', () => {
   })
 
   it.each(['same', 'new', 'reuse'])('keeps target "%s"', (target) => {
-    expect(validateConfig({ apps: [{ ...sk, target }] }).apps[0]!.target).toBe(target)
+    expect(appAt({ apps: [{ ...sk, target }] }).target).toBe(target)
   })
 
   it('falls back to "same" for an unknown target', () => {
-    expect(validateConfig({ apps: [{ ...sk, target: 'popup' }] }).apps[0]!.target).toBe('same')
+    expect(appAt({ apps: [{ ...sk, target: 'popup' }] }).target).toBe('same')
+  })
+
+  it('keeps groups with a trimmed name and drops an empty one', () => {
+    const config = validateConfig({
+      apps: [
+        { kind: 'group', id: 'g1', name: '  Navigation ', target: 'new' },
+        sk,
+        { kind: 'group', id: 'g2', name: '  ' },
+        { kind: 'group', id: 'g3' }
+      ]
+    })
+    expect(config.apps).toEqual([
+      { kind: 'group', id: 'g1', name: 'Navigation' },
+      { ...sk, target: 'same' },
+      { kind: 'group', id: 'g2' },
+      { kind: 'group', id: 'g3' }
+    ])
   })
 
   it('keeps a trimmed title and drops an empty one', () => {
@@ -61,9 +82,41 @@ describe('validateConfig', () => {
     ['style injection in color', { apps: [{ ...ext, color: 'red;background:url(x)' }] }],
     ['title not a string', { title: 5, apps: [] }],
     ['title too long', { title: 'x'.repeat(41), apps: [] }],
+    ['group with bad id', { apps: [{ kind: 'group', id: 'a b' }] }],
+    ['group name too long', { apps: [{ kind: 'group', id: 'g', name: 'x'.repeat(61) }] }],
+    ['group id used by an app', { apps: [sk, { kind: 'group', id: 'fb' }] }],
     ['too many apps', { apps: Array.from({ length: 101 }, (_, i) => ({ ...sk, id: `a${i}` })) }]
   ])('rejects %s', (_label, input) => {
     expect(() => validateConfig(input)).toThrow(ValidationError)
+  })
+})
+
+describe('sections', () => {
+  const app = (id: string): LauncherApp => ({ id, kind: 'external', name: id, url: '/x/', target: 'same' })
+  const group = (id: string, name?: string): LauncherEntry => ({ kind: 'group', id, ...(name && { name }) })
+
+  it('puts apps before the first group in a block without a group', () => {
+    const result = sections([app('a'), group('g', 'Nav'), app('b'), app('c'), group('h'), app('d')])
+    expect(result.map((s) => [s.group?.id, s.apps.map((a) => a.id)])).toEqual([
+      [undefined, ['a']],
+      ['g', ['b', 'c']],
+      ['h', ['d']]
+    ])
+  })
+
+  it('keeps empty groups and has no ungrouped block when the list starts with a group', () => {
+    const result = sections([group('g'), group('h'), app('a')])
+    expect(result.map((s) => [s.group?.id, s.apps.length])).toEqual([
+      ['g', 0],
+      ['h', 1]
+    ])
+  })
+
+  it('returns nothing for an empty list', () => expect(sections([])).toEqual([]))
+
+  it('tells apps from groups', () => {
+    expect(isApp(app('a'))).toBe(true)
+    expect(isApp(group('g'))).toBe(false)
   })
 })
 

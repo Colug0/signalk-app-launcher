@@ -56,6 +56,39 @@ main {
   gap: 12px;
 }
 
+.sections {
+  max-width: 960px;
+  margin: 0 auto;
+  display: grid;
+  /* minmax(0, …): otherwise each block takes the width of all its tiles in one row. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* .sections sets the width; auto margins would make the grid as wide as all its tiles. */
+.sections .grid {
+  margin: 0;
+  max-width: none;
+}
+
+/* A group: the tiles of one block inside a frame, with an optional title. */
+.group {
+  padding: 12px;
+  border: 1px solid var(--tile-border);
+  border-radius: calc(var(--radius) + 6px);
+  background: color-mix(in srgb, var(--tile-border) 30%, transparent);
+}
+
+.group-title {
+  margin: 0 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .tile {
   display: flex;
   flex-direction: column;
@@ -245,6 +278,17 @@ main {
   border-radius: 14px;
   background: var(--tile);
   border: 1px solid var(--tile-border);
+}
+
+/* Group start in the edit list; the apps it frames are indented. */
+.row.group-row {
+  min-height: 58px;
+  border-left: 4px solid var(--accent);
+  background: color-mix(in srgb, var(--tile-border) 30%, var(--bg));
+}
+
+.row.in-group {
+  margin-left: 16px;
 }
 
 .pick {
