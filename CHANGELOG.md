@@ -7,6 +7,15 @@
 
 * group tiles in frames ([#5](https://github.com/Colug0/signalk-app-launcher/issues/5)) ([3e939c0](https://github.com/Colug0/signalk-app-launcher/commit/3e939c0f2729a2ace98b7e8d3c5fa6024f3a89e3))
 
+### Notes for boat owners
+
+- In edit mode, **+ Group** adds a group line. The apps below it, up to
+  the next group, are shown together in a frame on the start page, with
+  an optional title.
+- Nothing to set up: existing app lists look as before.
+- Going back to 0.1.0 after saving groups does not work: 0.1.0 rejects
+  the list. Remove the groups first.
+
 ## 0.1.0 (2026-11-17)
 
 
