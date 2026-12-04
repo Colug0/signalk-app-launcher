@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/Colug0/signalk-app-launcher/compare/v0.1.0...v0.2.0) (2026-12-04)
+
+
+### Features
+
+* group tiles in frames ([#5](https://github.com/Colug0/signalk-app-launcher/issues/5)) ([3e939c0](https://github.com/Colug0/signalk-app-launcher/commit/3e939c0f2729a2ace98b7e8d3c5fa6024f3a89e3))
+
 ## 0.1.0 (2026-11-17)
 
 
