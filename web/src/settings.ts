@@ -10,8 +10,12 @@ export interface SettingsContext {
   /** The layout this device shows. */
   current: string
   editable: boolean
-  /** The device switches to another layout; false when it was overtaken. Throws when it cannot be loaded. */
-  onSelect: (id: string) => Promise<boolean>
+  /**
+   * The device switches to another layout. Resolves to the id actually shown
+   * (Default when the asked one was deleted), undefined when it was overtaken.
+   * Throws when nothing could be loaded.
+   */
+  onSelect: (id: string) => Promise<string | undefined>
   /** A layout was saved here (renamed); `config` is what the server stored. */
   onSaved: (id: string, config: LauncherConfig) => void
   onClose: () => void
@@ -99,19 +103,24 @@ export function createSettings(ctx: SettingsContext): Settings {
     )
   }
 
-  /** Marks the layout as shown only once it is loaded. */
-  async function select(id: string): Promise<void> {
+  /** Marks a layout as shown only once it is loaded. True when this device now shows a layout from this call. */
+  async function select(id: string): Promise<boolean> {
     setStatus('Loading…')
     try {
-      if (!(await ctx.onSelect(id))) {
+      const shown = await ctx.onSelect(id)
+      if (shown === undefined) {
         setStatus('')
-        return
+        return false
       }
-      current = id
-      setStatus('')
+      current = shown
+      if (shown === id) setStatus('')
+      else setStatus('That layout no longer exists. This device now shows Default.', true)
       render()
+      if (shown !== id) void refresh()
+      return true
     } catch (error) {
       setStatus(describeError(error), true)
+      return false
     }
   }
 
@@ -123,9 +132,10 @@ export function createSettings(ctx: SettingsContext): Settings {
       layouts = list
       render()
       if (!layouts.some((l) => l.id === current)) {
-        // Deleted elsewhere: this device falls back to Default.
-        await select(DEFAULT_LAYOUT)
-        setStatus('The layout this device showed was deleted. It now shows Default.', true)
+        // Deleted elsewhere: this device falls back to Default; a failure keeps its own message.
+        if (await select(DEFAULT_LAYOUT)) {
+          setStatus('The layout this device showed was deleted. It now shows Default.', true)
+        }
       }
     } catch (error) {
       if (ticket === refreshCount) setStatus(describeError(error), true)

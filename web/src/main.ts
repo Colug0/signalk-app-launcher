@@ -159,13 +159,14 @@ function showSettings(): void {
 
 /**
  * Shows another layout on this device and remembers the choice once it is
- * loaded. False when a newer load or the editor overtook it.
+ * loaded. Resolves to the id now shown (Default when the asked one was
+ * deleted), undefined when a newer load or the editor overtook it.
  */
-async function switchLayout(id: string): Promise<boolean> {
-  if (!(await load(id))) return false
+async function switchLayout(id: string): Promise<string | undefined> {
+  if (!(await load(id))) return undefined
   storeLayout(layoutId)
   if (!editor && !settings) showTiles()
-  return true
+  return layoutId
 }
 
 /** Fetches the device's layout again, e.g. when the page comes back to the front. */
