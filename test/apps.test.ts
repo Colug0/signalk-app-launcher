@@ -18,6 +18,15 @@ const ext = { id: 'graf', kind: 'external', name: 'Grafana', url: 'http://{host}
 const appAt = (input: unknown): LauncherApp => validateConfig(input).apps[0] as LauncherApp
 
 describe('validateConfig', () => {
+  it('keeps a layout name and a revision', () => {
+    expect(validateConfig({ name: ' Cockpit ', rev: 3, apps: [] })).toEqual({ version: 1, name: 'Cockpit', rev: 3, apps: [] })
+    expect(validateConfig({ name: '  ', apps: [] })).toEqual({ version: 1, apps: [] })
+  })
+
+  it.each([{ rev: -1 }, { rev: 1.5 }, { rev: '2' }, { name: 5 }, { name: 'x'.repeat(41) }])('rejects %j', (extra) => {
+    expect(() => validateConfig({ ...extra, apps: [] })).toThrow(ValidationError)
+  })
+
   it('accepts both kinds and keeps their order', () => {
     const config = validateConfig({ apps: [ext, sk] })
     expect(config.version).toBe(1)

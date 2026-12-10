@@ -449,3 +449,45 @@ input[type='checkbox'] {
 .title-row {
   margin-bottom: 16px;
 }
+
+/* ---------- layouts ---------- */
+
+.foot {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hint {
+  white-space: normal;
+  margin: 4px 0 12px;
+}
+
+.notice {
+  text-align: center;
+}
+
+.layout-row .pick {
+  flex: 1;
+  width: auto;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+}
+
+.layout-row:has(.pick.chosen) {
+  border-color: var(--accent);
+}
+
+.mark {
+  flex: none;
+  width: 24px;
+  text-align: center;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+@media (max-width: 420px) {
+  .layout-row .pick {
+    flex-basis: 100%;
+  }
+}

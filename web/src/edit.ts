@@ -9,31 +9,39 @@ import {
   type LauncherEntry
 } from '../../src/shared/apps'
 import { move, removeAt, sameApps, suggestions, upsert } from '../../src/shared/edit'
-import { HttpError, LOGIN_URL, saveConfig, SELF, webappTitle, type InstalledWebapp } from './api'
-import { button, el, newId } from './dom'
+import { layoutName } from '../../src/shared/layouts'
+import { ConflictError, HttpError, LOGIN_URL, saveLayout, SELF, webappTitle, type InstalledWebapp } from './api'
+import { button, el, newId, openDialog } from './dom'
 import { badge, type WebappIndex } from './tiles'
 
 export interface EditorContext {
+  layoutId: string
   config: LauncherConfig
   webapps: InstalledWebapp[]
   /** Shown as the default when no title is set. */
   vesselName: string | undefined
-  /** Called after a successful save with what the server stored. */
+  /** Called after each successful save with what the server stored. */
   onSaved: (config: LauncherConfig) => void
   onClose: () => void
 }
 
 export interface Editor {
   element: HTMLElement
+  /** Saves pending changes now; resolves once nothing is left to save or saving failed. */
+  flush: (keepalive?: boolean) => Promise<void>
+  /** True while there are changes the server does not have. */
   isDirty: () => boolean
 }
 
-function describeError(error: unknown): Node {
+/** Pause after the last change before saving, so a burst of taps is one save. */
+const SAVE_DELAY_MS = 800
+
+export function describeError(error: unknown): Node {
   if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
     return el(
       'span',
       {},
-      'Only an administrator can change the list. ',
+      'Only an administrator can change this. ',
       el('a', { href: LOGIN_URL, textContent: 'Log in' })
     )
   }
@@ -44,47 +52,30 @@ function subtitle(app: LauncherApp): string {
   return app.kind === 'signalk' ? `Signal K · ${app.webapp}` : app.url
 }
 
-/** Opens a modal dialog and removes it from the page when it closes. */
-function openDialog(title: string, ...content: Node[]): HTMLDialogElement {
-  const dialog = el('dialog', { className: 'sheet' }, el('h2', { textContent: title }), ...content)
-  dialog.addEventListener('close', () => dialog.remove())
-  // A tap on the backdrop closes the dialog.
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close()
-  })
-  document.body.append(dialog)
-  dialog.showModal()
-  return dialog
-}
-
 export function createEditor(ctx: EditorContext): Editor {
-  const saved = ctx.config.apps
-  const savedTitle = ctx.config.title ?? ''
-  let apps: LauncherEntry[] = [...saved]
-  let busy = false
+  /** What the server has; changes are compared against it. */
+  let stored = ctx.config
+  let apps: LauncherEntry[] = [...stored.apps]
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let saving: Promise<void> | undefined
+  let failed = false
   const index: WebappIndex = new Map(ctx.webapps.map((w) => [w.name, w]))
 
   const status = el('p', { className: 'status', role: 'status' })
   const titleInput = el('input', {
     className: 'field',
-    value: savedTitle,
+    value: stored.title ?? '',
     maxLength: LIMITS.title,
     placeholder: ctx.vesselName ?? DEFAULT_TITLE
   })
-  titleInput.addEventListener('input', () => render())
-  const isDirty = (): boolean => !sameApps(apps, saved) || titleInput.value.trim() !== savedTitle
+  titleInput.addEventListener('input', () => changed())
+  const isDirty = (): boolean => !sameApps(apps, stored.apps) || titleInput.value.trim() !== (stored.title ?? '')
   const list = el('ol', { className: 'edit-list' })
-  const saveButton = button('Save', () => void save(), 'btn primary')
+  const heading = el('h1', { textContent: `Edit ${layoutName(stored, ctx.layoutId)}` })
   const element = el(
     'section',
     { className: 'editor' },
-    el(
-      'header',
-      { className: 'bar' },
-      button('Cancel', () => ctx.onClose(), 'btn'),
-      el('h1', { textContent: 'Edit apps' }),
-      saveButton
-    ),
+    el('header', { className: 'bar' }, el('span'), heading, button('Done', () => void done(), 'btn primary')),
     status,
     el(
       'label',
@@ -104,7 +95,8 @@ export function createEditor(ctx: EditorContext): Editor {
       button('+ Signal K app', () => pickWebapp(), 'btn'),
       button('+ Other app', () => editApp(undefined), 'btn'),
       button('+ Group', () => editGroup(undefined), 'btn')
-    )
+    ),
+    el('p', { className: 'sub hint', textContent: 'Changes are saved automatically.' })
   )
 
   const setStatus = (content: Node | string, error = false): void => {
@@ -113,7 +105,6 @@ export function createEditor(ctx: EditorContext): Editor {
   }
 
   function render(): void {
-    saveButton.disabled = busy || !isDirty()
     if (apps.length === 0) {
       list.replaceChildren(el('li', { className: 'empty', textContent: 'No apps on the list.' }))
       return
@@ -174,24 +165,73 @@ export function createEditor(ctx: EditorContext): Editor {
 
   function update(next: LauncherEntry[]): void {
     apps = next
-    setStatus('')
     render()
+    changed()
   }
 
-  async function save(): Promise<void> {
-    busy = true
-    render()
-    setStatus('Saving…')
+  /** Something changed: save after a short pause. */
+  function changed(): void {
+    clearTimeout(timer)
+    timer = undefined
+    if (!isDirty()) {
+      if (!saving && !failed) setStatus('Saved')
+      return
+    }
+    if (!saving) setStatus('Unsaved changes…')
+    timer = setTimeout(() => void flush(), SAVE_DELAY_MS)
+  }
+
+  async function flush(keepalive = false): Promise<void> {
+    clearTimeout(timer)
+    timer = undefined
+    // One save at a time; changes made meanwhile go in the next round.
+    while (saving) await saving
+    if (!isDirty()) return
+    saving = save(keepalive)
     try {
-      const stored = await saveConfig({ version: 1, title: titleInput.value.trim(), apps })
-      setStatus('')
+      await saving
+    } finally {
+      saving = undefined
+    }
+    if (!failed && isDirty()) await flush(keepalive)
+  }
+
+  async function save(keepalive: boolean): Promise<void> {
+    setStatus('Saving…')
+    const config: LauncherConfig = {
+      version: 1,
+      ...(stored.name && { name: stored.name }),
+      title: titleInput.value.trim(),
+      rev: stored.rev ?? 0,
+      apps
+    }
+    try {
+      stored = await saveLayout(ctx.layoutId, config, keepalive)
+      failed = false
+      setStatus('Saved')
       ctx.onSaved(stored)
     } catch (error) {
-      setStatus(describeError(error), true)
-    } finally {
-      busy = false
-      render()
+      failed = true
+      if (error instanceof ConflictError) {
+        // Another device saved first: show its version, drop ours.
+        stored = error.current
+        apps = [...stored.apps]
+        titleInput.value = stored.title ?? ''
+        heading.textContent = `Edit ${layoutName(stored, ctx.layoutId)}`
+        render()
+        ctx.onSaved(stored)
+        failed = false
+        setStatus('This layout was changed on another device. You now see that version; your last change was not saved.', true)
+      } else {
+        setStatus(describeError(error), true)
+      }
     }
+  }
+
+  async function done(): Promise<void> {
+    await flush()
+    if (isDirty() && !confirm('Your last changes could not be saved. Leave anyway?')) return
+    ctx.onClose()
   }
 
   function pickWebapp(): void {
@@ -374,5 +414,5 @@ export function createEditor(ctx: EditorContext): Editor {
   }
 
   render()
-  return { element, isDirty }
+  return { element, flush, isDirty }
 }

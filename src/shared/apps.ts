@@ -56,8 +56,15 @@ export type LauncherEntry = LauncherApp | GroupEntry
 
 export interface LauncherConfig {
   version: 1
+  /** Name of the layout in the settings; unset means "Default". */
+  name?: string
   /** Name for the home screen and page title; empty means the vessel name. */
   title?: string
+  /**
+   * Counts the saves of this layout. Sent back on save, it must match the
+   * stored one, so a save from an outdated copy is refused.
+   */
+  rev?: number
   /** Apps and group starts, in display order. */
   apps: LauncherEntry[]
 }
@@ -100,6 +107,8 @@ export const LIMITS = {
   id: 64,
   name: 60,
   title: 40,
+  layoutName: 40,
+  layouts: 50,
   url: 2048,
   color: 32
 } as const
@@ -224,7 +233,32 @@ export function validateConfig(input: unknown): LauncherConfig {
     }
   }
 
-  return { version: 1, ...(title && { title }), apps: result }
+  const name = validateLayoutName((input as { name?: unknown }).name)
+
+  const rawRev = (input as { rev?: unknown }).rev
+  if (rawRev !== undefined && rawRev !== null && !(Number.isSafeInteger(rawRev) && (rawRev as number) >= 0)) {
+    throw new ValidationError('rev must be a whole number')
+  }
+  const rev = typeof rawRev === 'number' ? rawRev : undefined
+
+  return {
+    version: 1,
+    ...(name && { name }),
+    ...(title && { title }),
+    ...(rev !== undefined && { rev }),
+    apps: result
+  }
+}
+
+/** Checks a layout name; blank means none. */
+export function validateLayoutName(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'string') throw new ValidationError('name must be a string')
+  const name = raw.trim()
+  if (name.length > LIMITS.layoutName) {
+    throw new ValidationError(`name is longer than ${LIMITS.layoutName} characters`)
+  }
+  return name || undefined
 }
 
 /** The name to show: the configured title, else the vessel name, else "Apps". */

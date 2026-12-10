@@ -1,6 +1,8 @@
 import type { LauncherConfig } from '../../src/shared/apps'
+import type { LayoutSummary } from '../../src/shared/layouts'
 
-export const API = '/plugins/signalk-app-launcher/apps'
+export const PLUGIN_API = '/plugins/signalk-app-launcher'
+export const MANIFEST_URL = `${PLUGIN_API}/manifest.webmanifest`
 export const SELF = 'signalk-app-launcher'
 export const LOGIN_URL = '/admin/#/login'
 
@@ -28,13 +30,24 @@ export class HttpError extends Error {
   }
 }
 
+/** The layout was saved elsewhere in the meantime; `current` is what the server has. */
+export class ConflictError extends HttpError {
+  constructor(readonly current: LauncherConfig) {
+    super(409, 'The layout was changed on another device.')
+  }
+}
+
 async function errorFrom(res: Response, url: string): Promise<HttpError> {
   let detail = ''
+  let body: { error?: unknown; current?: unknown } = {}
   try {
-    const body = (await res.json()) as { error?: unknown }
+    body = (await res.json()) as typeof body
     if (typeof body.error === 'string') detail = body.error
   } catch {
     // not JSON
+  }
+  if (res.status === 409 && typeof body.current === 'object' && body.current !== null) {
+    return new ConflictError(body.current as LauncherConfig)
   }
   return new HttpError(res.status, detail || `${url}: HTTP ${res.status}`)
 }
@@ -45,17 +58,42 @@ async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T
 }
 
-export const loadConfig = (): Promise<LauncherConfig> => getJson<LauncherConfig>(API)
-
-export async function saveConfig(config: LauncherConfig): Promise<LauncherConfig> {
-  const res = await fetch(API, {
-    method: 'PUT',
+async function send<T>(method: string, url: string, body?: unknown, keepalive = false): Promise<T | undefined> {
+  const res = await fetch(url, {
+    method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(config)
+    keepalive,
+    ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   })
-  if (!res.ok) throw await errorFrom(res, API)
-  return (await res.json()) as LauncherConfig
+  if (!res.ok) throw await errorFrom(res, url)
+  return res.status === 204 ? undefined : ((await res.json()) as T)
+}
+
+const layoutUrl = (id: string): string => `${PLUGIN_API}/layouts/${encodeURIComponent(id)}`
+
+export async function listLayouts(): Promise<LayoutSummary[]> {
+  const body = await getJson<{ layouts?: LayoutSummary[] }>(`${PLUGIN_API}/layouts`)
+  return Array.isArray(body.layouts) ? body.layouts : []
+}
+
+export const loadLayout = (id: string): Promise<LauncherConfig> => getJson<LauncherConfig>(layoutUrl(id))
+
+/**
+ * Stores a layout. With `rev` set the server refuses (ConflictError) when
+ * the layout was saved elsewhere since. keepalive lets the save finish while
+ * the page goes away.
+ */
+export async function saveLayout(id: string, config: LauncherConfig, keepalive = false): Promise<LauncherConfig> {
+  return (await send<LauncherConfig>('PUT', layoutUrl(id), config, keepalive))!
+}
+
+/** A new empty layout, or a copy of `from`. */
+export async function createLayout(name: string, from?: string): Promise<{ id: string; config: LauncherConfig }> {
+  return (await send<{ id: string; config: LauncherConfig }>('POST', `${PLUGIN_API}/layouts`, { name, from }))!
+}
+
+export async function deleteLayout(id: string): Promise<void> {
+  await send('DELETE', layoutUrl(id))
 }
 
 /** Installed webapps; an empty list when the server does not let us read it. */
