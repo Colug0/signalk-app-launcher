@@ -16,6 +16,7 @@ choose.
   <img src="docs/screenshots/tiles-light.png" alt="Tiles on a phone" width="220">
   <img src="docs/screenshots/edit.png" alt="Edit mode" width="220">
   <img src="docs/screenshots/add-signalk-app.png" alt="Adding a Signal K webapp" width="220">
+  <img src="docs/screenshots/layouts.png" alt="Choosing the layout of a device" width="220">
 </p>
 
 Screenshots use example apps.

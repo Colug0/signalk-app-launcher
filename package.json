@@ -54,7 +54,8 @@
       "./docs/screenshots/tiles-light.png",
       "./docs/screenshots/tiles-dark.png",
       "./docs/screenshots/edit.png",
-      "./docs/screenshots/add-signalk-app.png"
+      "./docs/screenshots/add-signalk-app.png",
+      "./docs/screenshots/layouts.png"
     ]
   }
 }
