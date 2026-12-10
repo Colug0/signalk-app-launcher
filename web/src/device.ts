@@ -22,10 +22,13 @@ export function storedLayout(): string | undefined {
   }
 }
 
+/**
+ * Default is stored as a value too: a missing key means "never chosen",
+ * and only then does ?layout= of a home screen app's start URL count.
+ */
 export function storeLayout(id: string): void {
   try {
-    if (id === DEFAULT_LAYOUT) storage()?.removeItem(KEY)
-    else storage()?.setItem(KEY, id)
+    storage()?.setItem(KEY, id)
   } catch {
     // not stored; the device shows Default next time
   }

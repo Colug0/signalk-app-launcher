@@ -111,12 +111,15 @@ function showEditor(): void {
     return
   }
   settings = undefined
+  const editing = layoutId
   editor = createEditor({
-    layoutId,
+    layoutId: editing,
     config,
     webapps,
     vesselName: vessel,
     onSaved: (stored) => {
+      // A save that ends after the device switched layouts must not replace the new one.
+      if (layoutId !== editing) return
       config = stored
       applyTitle()
     },
@@ -146,31 +149,43 @@ function showSettings(): void {
   root.replaceChildren(settings.element)
 }
 
-/** Shows another layout on this device and remembers the choice. */
+/** Shows another layout on this device and remembers the choice once it is loaded. */
 async function switchLayout(id: string): Promise<void> {
-  storeLayout(id)
-  layoutId = id
-  applyLayoutToUrl()
-  await reload()
+  if (await load(id)) {
+    storeLayout(layoutId)
+    if (!editor && !settings) showTiles()
+  }
 }
 
+/** Fetches the device's layout again, e.g. when the page comes back to the front. */
+const reload = (): Promise<boolean> => load(layoutId)
+
+/** Counts loads, so only the newest one may change what is shown. */
+let loadCount = 0
+
 /**
- * Fetches the device's layout again. A deleted layout falls back to Default.
- * Returns false when the server could not be read.
+ * Loads a layout and only then makes it the shown one: id, config, address
+ * and title change together. A deleted layout falls back to Default.
+ * Returns false when a newer load overtook this one.
  */
-async function reload(): Promise<boolean> {
+async function load(id: string): Promise<boolean> {
+  const ticket = ++loadCount
+  let next: LauncherConfig
   try {
-    config = await loadLayout(layoutId)
+    next = await loadLayout(id)
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404 && layoutId !== DEFAULT_LAYOUT) {
+    if (ticket !== loadCount) return false
+    if (error instanceof HttpError && error.status === 404 && id !== DEFAULT_LAYOUT) {
       notice = 'The layout chosen for this device no longer exists. Showing Default.'
       storeLayout(DEFAULT_LAYOUT)
-      layoutId = DEFAULT_LAYOUT
-      applyLayoutToUrl()
-      return reload()
+      return load(DEFAULT_LAYOUT)
     }
     throw error
   }
+  if (ticket !== loadCount) return false
+  layoutId = id
+  config = next
+  applyLayoutToUrl()
   applyTitle()
   return true
 }
@@ -201,7 +216,15 @@ function route(): void {
     const leaving = editor
     editor = undefined
     void leaving.flush().finally(() => {
-      if (!editor && !settings) showTiles()
+      if (editor || settings) return
+      if (leaving.isDirty()) {
+        // Saving failed: bring the editor back with its error, so the changes are not lost.
+        editor = leaving
+        history.pushState({ fromTiles: true }, '', EDIT_HASH)
+        root.replaceChildren(leaving.element)
+      } else {
+        showTiles()
+      }
     })
   }
   if (location.hash === SETTINGS_HASH) {

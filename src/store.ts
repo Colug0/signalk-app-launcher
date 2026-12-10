@@ -89,9 +89,17 @@ export class LayoutStore {
   async save(id: string, input: unknown): Promise<LauncherConfig> {
     const config = validateConfig(input)
     return this.serial(async () => {
-      const current = await this.load(id)
-      const currentRev = current.rev ?? 0
-      if (config.rev !== undefined && config.rev !== currentRev) throw new ConflictError(current)
+      let current: LauncherConfig | undefined
+      try {
+        current = await this.load(id)
+      } catch (error) {
+        // A damaged file (bad JSON or content) may be replaced by a save
+        // without revision, as before layouts. Missing files and I/O errors still fail.
+        const damaged = error instanceof SyntaxError || error instanceof ValidationError
+        if (!damaged || config.rev !== undefined) throw error
+      }
+      const currentRev = current?.rev ?? 0
+      if (current && config.rev !== undefined && config.rev !== currentRev) throw new ConflictError(current)
       const next: LauncherConfig = { ...config, rev: currentRev + 1 }
       await this.write(id, next)
       return next

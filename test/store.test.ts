@@ -55,6 +55,14 @@ describe('LayoutStore, default layout', () => {
     await expect(new LayoutStore(dir).load()).rejects.toThrow(ValidationError)
   })
 
+  it('lets a save without revision replace a damaged file, but not one with revision', async () => {
+    await writeFile(join(dir, CONFIG_FILE), '{ broken')
+    const store = new LayoutStore(dir)
+    await expect(store.save('default', { rev: 0, apps: [] })).rejects.toThrow(SyntaxError)
+    await expect(store.save('default', { apps: [app('a')] })).resolves.toMatchObject({ rev: 1 })
+    expect((await store.load()).apps).toHaveLength(1)
+  })
+
   it('cannot be deleted', async () => {
     await expect(new LayoutStore(dir).remove('default')).rejects.toThrow(ValidationError)
   })

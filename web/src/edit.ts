@@ -205,8 +205,13 @@ export function createEditor(ctx: EditorContext): Editor {
       rev: stored.rev ?? 0,
       apps
     }
+    const sentApps = apps
+    const sentTitle = titleInput.value
     try {
       stored = await saveLayout(ctx.layoutId, config, keepalive)
+      // Nothing changed while saving: take the server's normalised copy, so
+      // "unsaved" never hinges on key order. (The title is compared trimmed.)
+      if (apps === sentApps && titleInput.value === sentTitle) apps = [...stored.apps]
       failed = false
       setStatus('Saved')
       ctx.onSaved(stored)
@@ -264,7 +269,10 @@ export function createEditor(ctx: EditorContext): Editor {
       }
       results.replaceChildren(
         ...hits.map((w) => {
-          const app: LauncherApp = { id: newId(), kind: 'signalk', name: webappTitle(w), webapp: w.name, target: 'same' }
+          // Through validateConfig, so the entry looks exactly like the server's copy.
+          const [app] = validateConfig({
+            apps: [{ id: newId(), kind: 'signalk', name: webappTitle(w), webapp: w.name, target: 'same' }]
+          }).apps as [LauncherApp]
           const pick = el(
             'button',
             { type: 'button', className: 'pick' },
