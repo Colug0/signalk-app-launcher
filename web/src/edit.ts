@@ -31,6 +31,8 @@ export interface Editor {
   flush: (keepalive?: boolean) => Promise<void>
   /** True while there are changes the server does not have. */
   isDirty: () => boolean
+  /** True once after a save was refused because another device saved first. */
+  takeConflict: () => boolean
 }
 
 /** Pause after the last change before saving, so a burst of taps is one save. */
@@ -59,6 +61,8 @@ export function createEditor(ctx: EditorContext): Editor {
   let timer: ReturnType<typeof setTimeout> | undefined
   let saving: Promise<void> | undefined
   let failed = false
+  /** Set when another device's version replaced ours; the editor then stays open to say so. */
+  let conflict = false
   const index: WebappIndex = new Map(ctx.webapps.map((w) => [w.name, w]))
 
   const status = el('p', { className: 'status', role: 'status' })
@@ -226,6 +230,7 @@ export function createEditor(ctx: EditorContext): Editor {
         render()
         ctx.onSaved(stored)
         failed = false
+        conflict = true
         setStatus('This layout was changed on another device. You now see that version; your last change was not saved.', true)
       } else {
         setStatus(describeError(error), true)
@@ -233,8 +238,16 @@ export function createEditor(ctx: EditorContext): Editor {
     }
   }
 
+  function takeConflict(): boolean {
+    const was = conflict
+    conflict = false
+    return was
+  }
+
   async function done(): Promise<void> {
     await flush()
+    // Another device's version came in: stay, so its notice can be read. Done again leaves.
+    if (takeConflict()) return
     if (isDirty() && !confirm('Your last changes could not be saved. Leave anyway?')) return
     ctx.onClose()
   }
@@ -428,5 +441,5 @@ export function createEditor(ctx: EditorContext): Editor {
   }
 
   render()
-  return { element, flush, isDirty }
+  return { element, flush, isDirty, takeConflict }
 }

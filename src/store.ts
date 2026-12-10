@@ -141,7 +141,13 @@ export class LayoutStore {
     const file = this.fileOf(id)
     await mkdir(join(file, '..'), { recursive: true })
     const tmp = `${file}.${process.pid}.tmp`
-    await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
-    await rename(tmp, file)
+    try {
+      await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
+      await rename(tmp, file)
+    } catch (error) {
+      // Leave no half-written temp file behind; the original error counts.
+      await unlink(tmp).catch(() => undefined)
+      throw error
+    }
   }
 }

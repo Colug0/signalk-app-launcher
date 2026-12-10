@@ -1,6 +1,6 @@
 // The layouts page: pick the layout this device shows; admins also add,
 // copy, rename and delete layouts.
-import { LIMITS } from '../../src/shared/apps'
+import { LIMITS, type LauncherConfig } from '../../src/shared/apps'
 import { DEFAULT_LAYOUT, type LayoutSummary } from '../../src/shared/layouts'
 import { createLayout, deleteLayout, listLayouts, loadLayout, saveLayout, ConflictError } from './api'
 import { button, el, openDialog } from './dom'
@@ -10,8 +10,10 @@ export interface SettingsContext {
   /** The layout this device shows. */
   current: string
   editable: boolean
-  /** The device switches to another layout. */
-  onSelect: (id: string) => void
+  /** The device switches to another layout; false when it was overtaken. Throws when it cannot be loaded. */
+  onSelect: (id: string) => Promise<boolean>
+  /** A layout was saved here (renamed); `config` is what the server stored. */
+  onSaved: (id: string, config: LauncherConfig) => void
   onClose: () => void
 }
 
@@ -21,9 +23,17 @@ export interface Settings {
   refresh: () => Promise<void>
 }
 
+/** "<name> copy", with the name shortened so the result fits the limit. */
+export function copyName(name: string): string {
+  const suffix = ' copy'
+  return `${name.slice(0, LIMITS.layoutName - suffix.length).trimEnd()}${suffix}`
+}
+
 export function createSettings(ctx: SettingsContext): Settings {
   let layouts: LayoutSummary[] = []
   let current = ctx.current
+  /** Counts list requests, so an older answer cannot replace a newer one. */
+  let refreshCount = 0
   const status = el('p', { className: 'status', role: 'status' })
   const list = el('ol', { className: 'edit-list' })
   const element = el(
@@ -72,13 +82,13 @@ export function createSettings(ctx: SettingsContext): Settings {
           )
         )
         pick.setAttribute('aria-pressed', String(isCurrent))
-        pick.addEventListener('click', () => select(layout.id))
+        pick.addEventListener('click', () => void select(layout.id))
         const controls = ctx.editable
           ? el(
               'span',
               { className: 'controls' },
               button('✎', () => askName('Rename layout', layout.name, (name) => rename(layout, name)), 'icon-btn', `Rename ${layout.name}`),
-              button('⧉', () => askName('Copy layout', `${layout.name} copy`, (name) => create(name, layout.id)), 'icon-btn', `Copy ${layout.name}`),
+              button('⧉', () => askName('Copy layout', copyName(layout.name), (name) => create(name, layout.id)), 'icon-btn', `Copy ${layout.name}`),
               layout.id === DEFAULT_LAYOUT
                 ? null
                 : button('✕', () => void remove(layout), 'icon-btn danger', `Delete ${layout.name}`)
@@ -89,23 +99,36 @@ export function createSettings(ctx: SettingsContext): Settings {
     )
   }
 
-  function select(id: string): void {
-    current = id
-    render()
-    ctx.onSelect(id)
-  }
-
-  async function refresh(): Promise<void> {
+  /** Marks the layout as shown only once it is loaded. */
+  async function select(id: string): Promise<void> {
+    setStatus('Loading…')
     try {
-      layouts = await listLayouts()
-      if (!layouts.some((l) => l.id === current)) {
-        // Deleted elsewhere: this device falls back to Default.
-        setStatus('The layout this device showed was deleted. It now shows Default.', true)
-        select(DEFAULT_LAYOUT)
+      if (!(await ctx.onSelect(id))) {
+        setStatus('')
+        return
       }
+      current = id
+      setStatus('')
       render()
     } catch (error) {
       setStatus(describeError(error), true)
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    const ticket = ++refreshCount
+    try {
+      const list = await listLayouts()
+      if (ticket !== refreshCount) return
+      layouts = list
+      render()
+      if (!layouts.some((l) => l.id === current)) {
+        // Deleted elsewhere: this device falls back to Default.
+        await select(DEFAULT_LAYOUT)
+        setStatus('The layout this device showed was deleted. It now shows Default.', true)
+      }
+    } catch (error) {
+      if (ticket === refreshCount) setStatus(describeError(error), true)
     }
   }
 
@@ -125,7 +148,7 @@ export function createSettings(ctx: SettingsContext): Settings {
     return change(async () => {
       const { id } = await createLayout(name, from)
       await refresh()
-      select(id)
+      await select(id)
     })
   }
 
@@ -135,7 +158,7 @@ export function createSettings(ctx: SettingsContext): Settings {
       for (let attempt = 0; ; attempt++) {
         const config = await loadLayout(layout.id)
         try {
-          await saveLayout(layout.id, { ...config, name })
+          ctx.onSaved(layout.id, await saveLayout(layout.id, { ...config, name }))
           return
         } catch (error) {
           if (!(error instanceof ConflictError) || attempt > 0) throw error
@@ -152,7 +175,7 @@ export function createSettings(ctx: SettingsContext): Settings {
     if (!confirm(text)) return
     await change(async () => {
       await deleteLayout(layout.id)
-      if (layout.id === current) select(DEFAULT_LAYOUT)
+      if (layout.id === current) await select(DEFAULT_LAYOUT)
     })
   }
 

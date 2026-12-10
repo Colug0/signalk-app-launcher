@@ -31,8 +31,8 @@ let settings: Settings | undefined
 let vessel: string | undefined
 /** One-time hint above the tiles, e.g. after the device's layout was deleted. */
 let notice: string | undefined
-/** An editor whose last save failed after another view had opened; Edit brings it back. */
-let parked: { editor: Editor; layoutId: string } | undefined
+/** Set while the editor is being left and its last changes are still saving. */
+let leaving: Promise<void> | undefined
 
 /** Page title, the name iOS proposes for the home screen, and the manifest of this layout. */
 function applyTitle(): void {
@@ -114,15 +114,8 @@ function showEditor(): void {
     return
   }
   settings = undefined
-  if (parked) {
-    const kept = parked
-    parked = undefined
-    if (kept.layoutId === layoutId) {
-      editor = kept.editor
-      root.replaceChildren(editor.element)
-      return
-    }
-  }
+  // A layout switch still loading must not change the layout under the editor.
+  loadCount++
   const editing = layoutId
   editor = createEditor({
     layoutId: editing,
@@ -131,7 +124,7 @@ function showEditor(): void {
     vesselName: vessel,
     onSaved: (stored) => {
       // A save that ends after the device switched layouts must not replace the new one.
-      if (layoutId !== editing) return
+      if (layoutId !== editing || (stored.rev ?? 0) < (config?.rev ?? 0)) return
       config = stored
       applyTitle()
     },
@@ -148,10 +141,13 @@ function showSettings(): void {
   settings = createSettings({
     current: layoutId,
     editable,
-    onSelect: (id) => {
-      switchLayout(id).catch((error: unknown) => {
-        notice = `Could not load the layout: ${String(error)}`
-      })
+    onSelect: (id) => switchLayout(id),
+    onSaved: (id, stored) => {
+      // Renaming the shown layout raises its revision; the editor must start from it.
+      if (id === layoutId && (stored.rev ?? 0) >= (config?.rev ?? 0)) {
+        config = stored
+        applyTitle()
+      }
     },
     onClose: () => {
       settings = undefined
@@ -161,12 +157,15 @@ function showSettings(): void {
   root.replaceChildren(settings.element)
 }
 
-/** Shows another layout on this device and remembers the choice once it is loaded. */
-async function switchLayout(id: string): Promise<void> {
-  if (await load(id)) {
-    storeLayout(layoutId)
-    if (!editor && !settings) showTiles()
-  }
+/**
+ * Shows another layout on this device and remembers the choice once it is
+ * loaded. False when a newer load or the editor overtook it.
+ */
+async function switchLayout(id: string): Promise<boolean> {
+  if (!(await load(id))) return false
+  storeLayout(layoutId)
+  if (!editor && !settings) showTiles()
+  return true
 }
 
 /** Fetches the device's layout again, e.g. when the page comes back to the front. */
@@ -219,38 +218,38 @@ function leave(): void {
 }
 
 function route(): void {
-  if (location.hash === EDIT_HASH) {
-    if (!editor) showEditor()
+  if (editor) {
+    // Back from the editor: it stays on screen until its changes are saved.
+    if (location.hash !== EDIT_HASH) void leaveEditor()
     return
   }
-  if (editor) {
-    // Leaving the editor by Back: save what is pending, then show the tiles.
-    const leaving = editor
-    const leavingLayout = layoutId
-    editor = undefined
-    void leaving.flush().finally(() => {
-      if ((editor || settings) && leaving.isDirty()) {
-        // Another view is open by now: keep the unsaved changes for the next Edit.
-        parked = { editor: leaving, layoutId: leavingLayout }
-        notice = 'Your last changes could not be saved. Tap Edit to see them and try again.'
-        return
-      }
-      if (editor || settings) return
-      if (leaving.isDirty()) {
-        // Saving failed: bring the editor back with its error, so the changes are not lost.
-        editor = leaving
-        history.pushState({ fromTiles: true }, '', EDIT_HASH)
-        root.replaceChildren(leaving.element)
-      } else {
-        showTiles()
-      }
-    })
-  }
-  if (location.hash === SETTINGS_HASH) {
+  if (location.hash === EDIT_HASH) showEditor()
+  else if (location.hash === SETTINGS_HASH) {
     if (!settings) showSettings()
-  } else {
-    showTiles()
-  }
+  } else showTiles()
+}
+
+/**
+ * Saves what is pending, then lets the page move on to where Back pointed.
+ * While saving, no other view opens, so no second editor or layout switch
+ * can overlap the save. Stays in the editor when saving failed or another
+ * device's version came in, so the user sees why.
+ */
+function leaveEditor(): Promise<void> {
+  const current = editor
+  if (!current) return Promise.resolve()
+  leaving ??= (async () => {
+    await current.flush()
+    if (current.isDirty() || current.takeConflict()) {
+      if (location.hash !== EDIT_HASH) history.pushState({ fromTiles: true }, '', EDIT_HASH)
+      return
+    }
+    if (editor === current) editor = undefined
+  })().finally(() => {
+    leaving = undefined
+    if (!editor) route()
+  })
+  return leaving
 }
 
 /**
