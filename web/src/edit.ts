@@ -268,11 +268,17 @@ export function createEditor(ctx: EditorContext): Editor {
         return
       }
       results.replaceChildren(
-        ...hits.map((w) => {
+        ...hits.flatMap((w) => {
           // Through validateConfig, so the entry looks exactly like the server's copy.
-          const [app] = validateConfig({
-            apps: [{ id: newId(), kind: 'signalk', name: webappTitle(w), webapp: w.name, target: 'same' }]
-          }).apps as [LauncherApp]
+          // A long title is cut to fit; a webapp that still does not pass is left out.
+          let app: LauncherApp
+          try {
+            app = validateConfig({
+              apps: [{ id: newId(), kind: 'signalk', name: webappTitle(w).slice(0, LIMITS.name), webapp: w.name, target: 'same' }]
+            }).apps[0] as LauncherApp
+          } catch {
+            return []
+          }
           const pick = el(
             'button',
             { type: 'button', className: 'pick' },
@@ -288,7 +294,7 @@ export function createEditor(ctx: EditorContext): Editor {
             update([...apps, app])
             dialog.close()
           })
-          return el('li', {}, pick)
+          return [el('li', {}, pick)]
         })
       )
     }

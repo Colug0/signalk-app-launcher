@@ -31,6 +31,8 @@ let settings: Settings | undefined
 let vessel: string | undefined
 /** One-time hint above the tiles, e.g. after the device's layout was deleted. */
 let notice: string | undefined
+/** An editor whose last save failed after another view had opened; Edit brings it back. */
+let parked: { editor: Editor; layoutId: string } | undefined
 
 /** Page title, the name iOS proposes for the home screen, and the manifest of this layout. */
 function applyTitle(): void {
@@ -56,6 +58,7 @@ function message(text: string, ...detail: Node[]): HTMLElement {
 }
 
 function open(hash: string): void {
+  notice = undefined
   // pushState fires no hashchange; the marker lets leaving go back.
   history.pushState({ fromTiles: true }, '', hash)
   route()
@@ -81,8 +84,8 @@ function showTiles(): void {
   const body = config.apps.some(isApp)
     ? tileSections(config, index)
     : message('No apps yet.', document.createTextNode(editable ? 'Tap Edit to add some.' : 'An administrator can add apps.'))
+  // Kept until the user moves on (open()): Back fires popstate and hashchange, so this runs twice.
   const hint = notice ? el('p', { className: 'status error notice', role: 'status', textContent: notice }) : null
-  notice = undefined
   // Going back may land on an entry from before the layout was switched.
   applyLayoutToUrl()
   root.replaceChildren(...[hint, body, footer()].filter((n): n is HTMLElement => n !== null))
@@ -111,6 +114,15 @@ function showEditor(): void {
     return
   }
   settings = undefined
+  if (parked) {
+    const kept = parked
+    parked = undefined
+    if (kept.layoutId === layoutId) {
+      editor = kept.editor
+      root.replaceChildren(editor.element)
+      return
+    }
+  }
   const editing = layoutId
   editor = createEditor({
     layoutId: editing,
@@ -214,8 +226,15 @@ function route(): void {
   if (editor) {
     // Leaving the editor by Back: save what is pending, then show the tiles.
     const leaving = editor
+    const leavingLayout = layoutId
     editor = undefined
     void leaving.flush().finally(() => {
+      if ((editor || settings) && leaving.isDirty()) {
+        // Another view is open by now: keep the unsaved changes for the next Edit.
+        parked = { editor: leaving, layoutId: leavingLayout }
+        notice = 'Your last changes could not be saved. Tap Edit to see them and try again.'
+        return
+      }
       if (editor || settings) return
       if (leaving.isDirty()) {
         // Saving failed: bring the editor back with its error, so the changes are not lost.
