@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/Colug0/signalk-app-launcher/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Notes for boat owners
+
+* Keep several layouts on the server and pick one per phone or tablet under **Layouts** below the tiles, e.g. a short one for the cockpit and the full list for the chart table. The choice is stored on each device.
+* Nothing to set up: your existing list becomes the layout *Default*.
+* Edit mode now saves by itself a moment after each change; **Save** and **Cancel** are replaced by **Done**.
+* Other devices showing the same layout pick up changes when the launcher is opened or brought back to the front.
+* To give a layout its own home screen icon, choose it first, then use *Add to Home Screen* / *Install app*.
+* Going back to 0.2.0 keeps *Default*; 0.2.0 ignores the other layouts.
+
+### Features
+
+* keep several layouts and pick one per device ([#7](https://github.com/Colug0/signalk-app-launcher/issues/7)) ([09a707c](https://github.com/Colug0/signalk-app-launcher/commit/09a707cd88b18ebbbb662523dcd7af36ff402872))
+
 ## [0.2.0](https://github.com/Colug0/signalk-app-launcher/compare/v0.1.0...v0.2.0) (2026-12-04)
 
 
