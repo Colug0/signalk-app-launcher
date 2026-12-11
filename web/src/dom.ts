@@ -29,3 +29,16 @@ export function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
+
+/** Opens a modal dialog and removes it from the page when it closes. */
+export function openDialog(title: string, ...content: Node[]): HTMLDialogElement {
+  const dialog = el('dialog', { className: 'sheet' }, el('h2', { textContent: title }), ...content)
+  dialog.addEventListener('close', () => dialog.remove())
+  // A tap on the backdrop closes the dialog.
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close()
+  })
+  document.body.append(dialog)
+  dialog.showModal()
+  return dialog
+}

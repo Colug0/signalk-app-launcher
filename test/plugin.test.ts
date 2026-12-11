@@ -80,13 +80,18 @@ describe('plugin', () => {
     expect(createPlugin(fakeApp()).id).toBe(PLUGIN_ID)
   })
 
-  it('opens GET /apps to read-only users and keeps PUT admin-only', () => {
+  it('opens reading to read-only users and keeps changes admin-only', () => {
     const { router, routes } = fakeRouter(true)
     createPlugin(fakeApp()).registerWithRouter!(router as never)
     expect(routes.map(({ method, path, access }) => ({ method, path, access }))).toEqual([
       { method: 'GET', path: '/apps', access: 'readonly' },
+      { method: 'GET', path: '/layouts', access: 'readonly' },
+      { method: 'GET', path: '/layouts/:id', access: 'readonly' },
       { method: 'GET', path: '/manifest.webmanifest', access: 'readonly' },
-      { method: 'PUT', path: '/apps', access: 'admin' }
+      { method: 'PUT', path: '/apps', access: 'admin' },
+      { method: 'POST', path: '/layouts', access: 'admin' },
+      { method: 'PUT', path: '/layouts/:id', access: 'admin' },
+      { method: 'DELETE', path: '/layouts/:id', access: 'admin' }
     ])
   })
 
@@ -147,5 +152,77 @@ describe('plugin', () => {
     const res = fakeRes()
     await routes.find((r) => r.path === '/manifest.webmanifest')!.handler({}, res)
     expect(JSON.parse(res.sent).name).toBe('Apps')
+  })
+
+  describe('layouts', () => {
+    function routesOf() {
+      const { router, routes } = fakeRouter(true)
+      createPlugin(fakeApp('Paikea')).registerWithRouter!(router as never)
+      const route = (method: string, path: string) => routes.find((r) => r.method === method && r.path === path)!.handler
+      return {
+        list: route('GET', '/layouts'),
+        get: route('GET', '/layouts/:id'),
+        put: route('PUT', '/layouts/:id'),
+        post: route('POST', '/layouts'),
+        del: route('DELETE', '/layouts/:id'),
+        manifest: route('GET', '/manifest.webmanifest')
+      }
+    }
+
+    it('creates, lists, saves and deletes a layout', async () => {
+      const r = routesOf()
+      const created = fakeRes()
+      await r.post({ body: { name: 'Cockpit' } }, created)
+      expect(created.statusCode).toBe(201)
+      const { id } = created.body as { id: string }
+
+      const listed = fakeRes()
+      await r.list({}, listed)
+      expect(listed.body).toEqual({ layouts: [{ id: 'default', name: 'Default' }, { id, name: 'Cockpit' }] })
+
+      const saved = fakeRes()
+      await r.put({ params: { id }, body: { name: 'Cockpit', rev: 1, apps: [] } }, saved)
+      expect(saved.body).toMatchObject({ rev: 2 })
+
+      const deleted = fakeRes()
+      await r.del({ params: { id } }, deleted)
+      expect(deleted.statusCode).toBe(204)
+
+      const gone = fakeRes()
+      await r.get({ params: { id } }, gone)
+      expect(gone.statusCode).toBe(404)
+    })
+
+    it('answers 409 with the stored layout to an outdated save', async () => {
+      const r = routesOf()
+      await r.put({ params: { id: 'default' }, body: { apps: [] } }, fakeRes())
+      await r.put({ params: { id: 'default' }, body: { rev: 1, apps: [] } }, fakeRes())
+      const res = fakeRes()
+      await r.put({ params: { id: 'default' }, body: { rev: 1, apps: [] } }, res)
+      expect(res.statusCode).toBe(409)
+      expect(res.body).toMatchObject({ current: { rev: 2 } })
+    })
+
+    it('answers 400 to deleting the default layout', async () => {
+      const res = fakeRes()
+      await routesOf().del({ params: { id: 'default' } }, res)
+      expect(res.statusCode).toBe(400)
+    })
+
+    it('builds the manifest for the asked layout and falls back for an unknown one', async () => {
+      const r = routesOf()
+      const created = fakeRes()
+      await r.post({ body: { name: 'Cockpit' } }, created)
+      const { id } = created.body as { id: string }
+      await r.put({ params: { id }, body: { title: 'Cockpit', apps: [] } }, fakeRes())
+
+      const own = fakeRes()
+      await r.manifest({ query: { layout: id } }, own)
+      expect(JSON.parse(own.sent)).toMatchObject({ name: 'Cockpit', start_url: `/signalk-app-launcher/?layout=${id}` })
+
+      const unknown = fakeRes()
+      await r.manifest({ query: { layout: 'nope' } }, unknown)
+      expect(JSON.parse(unknown.sent)).toMatchObject({ name: 'Paikea', start_url: '/signalk-app-launcher/' })
+    })
   })
 })

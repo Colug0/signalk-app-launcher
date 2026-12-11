@@ -14,6 +14,15 @@ describe('buildManifest', () => {
     expect((m.short_name as string).length).toBeLessThanOrEqual(12)
   })
 
+  it('gives other layouts their own start URL and id', () => {
+    expect(buildManifest('x', 'default')).toMatchObject({ id: WEBAPP_PATH, start_url: WEBAPP_PATH })
+    expect(buildManifest('x', 'ab-1')).toMatchObject({
+      id: `${WEBAPP_PATH}?layout=ab-1`,
+      start_url: `${WEBAPP_PATH}?layout=ab-1`,
+      scope: WEBAPP_PATH
+    })
+  })
+
   it('points the icons at the webapp', () => {
     const icons = buildManifest('x').icons as { src: string }[]
     expect(icons.every((i) => i.src.startsWith(WEBAPP_PATH))).toBe(true)
