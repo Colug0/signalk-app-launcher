@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Colug0/signalk-app-launcher/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* keep several layouts and pick one per device ([#7](https://github.com/Colug0/signalk-app-launcher/issues/7)) ([09a707c](https://github.com/Colug0/signalk-app-launcher/commit/09a707cd88b18ebbbb662523dcd7af36ff402872))
+
 ## [0.2.0](https://github.com/Colug0/signalk-app-launcher/compare/v0.1.0...v0.2.0) (2026-12-04)
 
 
